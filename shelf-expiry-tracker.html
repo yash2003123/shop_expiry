@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#00804f">
+<title>Shelf Expiry Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#0b0f0d,#eef5f1);--mute:light-dark(#5b6661,#9fb0a8);
+--line:light-dark(#e3e8e5,#1d3328);--card:light-dark(#f6f8f7,#0b2118);
+--green:#00a86b;--greenD:#00804f;--pink:light-dark(#ffd6e0,#4a1f2b);--red:#d62839;--amber:#e8a400}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif}
+button,input,select{font:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:600}
+input,select{min-height:44px;font-size:16px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--green);outline-offset:1px}
+.wrap{max-width:1000px;margin:0 auto;padding:0 max(4vw,14px)}
+header{background:var(--greenD);color:#fff;padding:18px 0}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(24px,5vw,34px);font-weight:800;line-height:1.05}
+header p{margin:4px 0 0;opacity:.85;font-size:14px}
+.ghost{background:rgba(255,255,255,.15);color:#fff}
+.btn{background:var(--green);color:#fff}.btn2{background:var(--card);color:var(--ink);border:1.5px solid var(--line)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div><h1>Shelf expiry tracker</h1><p>Scan a product, set its expiry date, get warned 7 days before.</p></div>
+  <button class="ghost" id="notifBtn">Turn on notifications</button>
+</div></header>
+
+<style>
+.alert{background:var(--pink);padding:14px 0;display:none}
+.alert.on{display:block}
+.alert b{color:var(--red)}
+.alert ul{margin:6px 0 0;padding-left:20px}
+</style>
+<div class="alert" id="alert" role="status"><div class="wrap" id="alertBody"></div></div>
+
+<style>
+.scan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;padding:22px 0}
+@media(max-width:720px){.scan{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:18px}
+.panel h2{margin:0 0 12px;font-size:19px}
+#reader{position:relative;width:100%;aspect-ratio:4/3;max-height:60vh;border-radius:12px;overflow:hidden;background:#000;display:none}
+#reader.on{display:block}
+#reader video{width:100%;height:100%;object-fit:cover;display:block}
+#reader .frame{position:absolute;left:7%;right:7%;top:20%;bottom:20%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+#reader .paused{position:absolute;inset:auto 0 12px;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 3px #000}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:1 1 140px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.quick button{min-height:36px;padding:0 10px;font-size:14px;background:var(--bg);border:1.5px solid var(--line);color:var(--ink)}
+#msg{font-size:14px;margin-top:10px;min-height:20px}
+#camMsg{font-size:14px;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--bg);border:1.5px solid var(--line)}
+#camMsg.err{border-color:var(--red);background:var(--pink)}
+#camMsg small{display:block;color:var(--mute);margin-top:4px;word-break:break-word}
+#camSel{margin-top:10px}
+#nextBtn{width:100%;margin-top:10px}
+</style>
+<main class="wrap">
+<section class="scan">
+  <div class="panel">
+    <h2>1. Scan the barcode</h2>
+    <div id="reader"></div>
+    <button class="btn" id="nextBtn" type="button" hidden>Scan next product</button>
+    <div class="row">
+      <button class="btn" id="camBtn" type="button">Start camera</button>
+      <button class="btn2" id="torchBtn" type="button" hidden>Light on</button>
+      <label class="btn2" style="display:flex;align-items:center;justify-content:center;margin:0;border-radius:10px;cursor:pointer">
+        Scan from photo<input type="file" accept="image/*" id="photo" hidden></label>
+    </div>
+    <select id="camSel" aria-label="Choose camera" hidden></select>
+    <div id="camMsg" role="status" hidden></div>
+    
+    <label for="code">Or type it / use a USB barcode scanner</label>
+    <input id="code" inputmode="numeric" autocomplete="off" placeholder="Click here, then scan or type and press Enter">
+    <p class="hint">USB and Bluetooth scanners work like a keyboard. You can scan at any time, even while another box is selected.</p>
+  </div>
+
+  <form class="panel" id="form">
+    <h2>2. Product details</h2>
+    <p class="hint" style="margin:0 0 4px">No barcode? Skip step 1 and just fill in the name and expiry date.</p>
+    <label for="fName">Product name</label>
+    <input id="fName" required list="nameList" autocomplete="off" placeholder="e.g. Fresh bread, homemade jam">
+    <datalist id="nameList"></datalist>
+    <label for="fCode">Barcode <span style="font-weight:400;color:var(--mute)">(optional)</span></label>
+    <input id="fCode" inputmode="numeric" autocomplete="off" placeholder="Filled in when you scan, or leave empty">
+    <div class="row">
+      <div><label for="fExp">Expiry date</label><input id="fExp" type="date" required></div>
+      <div><label for="fQty">Quantity</label><input id="fQty" type="number" min="1" value="1"></div>
+    </div>
+    <div class="quick" id="quick"></div>
+    <div class="row"><button class="btn" type="submit">Add to list</button><button class="btn2" type="button" id="clearF">Clear</button></div>
+    <div id="msg" aria-live="polite"></div>
+  </form>
+</section>
+
+<style>
+.listhead{display:flex;gap:10px;flex-wrap:wrap;align-items:end;justify-content:space-between;margin:8px 0 12px}
+.listhead h2{margin:0;font-size:24px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters input{width:200px}.filters select{width:auto}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.stat{flex:1 1 120px;border-radius:12px;padding:10px 14px;border:1.5px solid var(--line)}
+.stat b{display:block;font-size:26px;line-height:1.1}
+.stat.r b{color:var(--red)}.stat.a b{color:var(--amber)}.stat.g b{color:var(--green)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;padding:8px;border-bottom:1.5px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num{text-align:right;white-space:nowrap}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap;color:#fff}
+.p-exp{background:var(--red)}.p-soon{background:var(--amber);color:#1a1200}.p-ok{background:var(--green)}
+.code{font-size:13px;color:var(--mute)}
+.act{display:flex;gap:6px;justify-content:flex-end}
+.act button{min-height:36px;padding:0 10px;font-size:14px;background:var(--card);border:1.5px solid var(--line);color:var(--ink)}
+.empty{padding:40px 10px;text-align:center;color:var(--mute)}
+@media(max-width:600px){table{font-size:14px}thead{display:none}tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}td{border:0;padding:2px 0}td.num{text-align:left}.act{justify-content:flex-start}}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 40px}
+.tools p{flex-basis:100%;margin:0;font-size:13px;color:var(--mute)}
+</style>
+<section>
+  <div class="listhead">
+    <h2>Products by expiry date</h2>
+    <div class="filters">
+      <input id="search" placeholder="Search name or barcode" aria-label="Search">
+      <select id="show" aria-label="Show"><option value="all">All</option><option value="soon">Expiring in 7 days</option><option value="exp">Expired</option></select>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <table><thead><tr><th>Product</th><th>Expiry</th><th class="num">Qty</th><th>Status</th><th></th></tr></thead><tbody id="tbody"></tbody></table>
+  <div class="empty" id="empty" hidden>No products yet. Scan a barcode, or type a product name and date above.</div>
+
+  <div class="tools">
+    <button class="btn2" id="icsBtn">Add reminders to my phone calendar (.ics)</button>
+    <button class="btn2" id="expBtn">Back up list</button>
+    <label class="btn2" style="display:flex;align-items:center;margin:0;border-radius:10px;padding:0 16px;cursor:pointer">Restore backup<input type="file" accept=".json,application/json,text/plain" id="impFile" hidden></label>
+    <p>Browser notifications only fire while this page (or the browser) is open. For reminders that always arrive, use the calendar button: each product becomes a calendar event that alerts you 7 days before it expires.</p>
+  </div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js"></script>
+<script>
+{
+const KEY='expiryTracker.v1', NAMES='expiryTracker.names', CAMKEY='expiryTracker.camera', WARN_DAYS=7;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items));localStorage.setItem(NAMES,JSON.stringify(names))}catch(e){}};
+let items=load(KEY,[]), names=load(NAMES,{});
+
+/* dates: always local, never UTC */
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const today=()=>{const t=new Date();return new Date(t.getFullYear(),t.getMonth(),t.getDate())};
+const daysLeft=s=>Math.round((parseD(s)-today())/864e5);
+const nice=s=>parseD(s).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+
+/* quick date buttons */
+$('quick').innerHTML=[[3,'+3 days'],[7,'+1 week'],[14,'+2 weeks'],[30,'+1 month'],[90,'+3 months'],[365,'+1 year']]
+  .map(([n,l])=>`<button type="button" data-d="${n}">${l}</button>`).join('');
+$('quick').onclick=e=>{const n=e.target.dataset.d;if(!n)return;const d=today();d.setDate(d.getDate()+ +n);$('fExp').value=ymd(d)};
+
+/* ---------- barcode codes ---------- */
+/* UPC-E (8 digits) to UPC-A (12 digits), so both forms of the same product match */
+function upcEtoA(e){
+  const ns=e[0],d=e.slice(1,7),c=e[7],l=d[5];let m;
+  if('012'.includes(l))m=d.slice(0,2)+l+'0000'+d.slice(2,5);
+  else if(l==='3')m=d.slice(0,3)+'00000'+d.slice(3,5);
+  else if(l==='4')m=d.slice(0,4)+'00000'+d[4];
+  else m=d.slice(0,5)+'0000'+l;
+  return ns+m+c;
+}
+/* one canonical form per product: EAN-8 stays 8 digits, UPC-A / EAN-13 / GTIN-14 become 13 digits (or 14 for case codes) */
+function normCode(raw,fmt){
+  let s=String(raw).trim();
+  if(!/^\d+$/.test(s))return s;
+  if(fmt==='UPC_E'&&s.length===8&&/^[01]/.test(s))s=upcEtoA(s);
+  if(s.length===8)return s;
+  if(s.length>=12&&s.length<=14){
+    s=s.padStart(14,'0');
+    if(s.startsWith('000000'))return s.slice(6);   /* GTIN-8 inside a GTIN-14 */
+    return s[0]==='0'?s.slice(1):s;
+  }
+  return s;
+}
+
+/* ---------- GS1 parsing (GS1-128, GS1 DataMatrix, GS1 QR, DataBar, Digital Link) ---------- */
+const GS='\x1d';
+/* fixed data lengths, by the first 2 digits of the AI (GS1 General Specifications, predefined length table) */
+const AI_FIXED={'00':18,'01':14,'02':14,'03':14,'04':16,'11':6,'12':6,'13':6,'14':6,'15':6,'16':6,'17':6,'18':6,'19':6,'20':2,
+  '31':6,'32':6,'33':6,'34':6,'35':6,'36':6,'41':13};
+const aiLen=p=>/^(23|24|25|40|41|42|71)$/.test(p)?3:/^(31|32|33|34|35|36|39|43|70|72|80|81|82)$/.test(p)?4:2;
+
+/* YYMMDD to YYYY-MM-DD, or null if it is not a real date. DD=00 means last day of the month */
+function gsDate(v){
+  if(!/^\d{6}$/.test(v))return null;
+  let y=2000+ +v.slice(0,2);const m=+v.slice(2,4);let d=+v.slice(4,6);
+  if(y>new Date().getFullYear()+50)y-=100;
+  if(m<1||m>12)return null;
+  const last=new Date(y,m,0).getDate();
+  if(d===0)d=last;
+  if(d>last)return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+
+/* reads an element string ("01xxxxxxxxxxxxxx17yymmdd10LOT") from left to right */
+function parseElements(s){
+  const out={},noGS=!s.includes(GS);
+  let i=0;
+  while(i<s.length){
+    if(s[i]===GS){i++;continue}
+    const n=aiLen(s.substr(i,2)),ai=s.substr(i,n);
+    if(ai.length<n||!/^\d+$/.test(ai))return null;
+    i+=n;
+    const fixed=AI_FIXED[ai.slice(0,2)];
+    let val;
+    if(fixed){
+      val=s.substr(i,fixed);
+      if(val.length<fixed||!/^\d+$/.test(val))return null;
+      i+=fixed;
+    }else{
+      let j=s.indexOf(GS,i);if(j<0)j=s.length;
+      val=s.slice(i,j);i=j;
+      /* Some scanners drop the separator after a lot number. If the lot ends in a valid (17)/(15) date, split it off */
+      if(noGS){const m=val.match(/^(.+)(1[57])(\d{6})$/);if(m&&gsDate(m[3])&&!out[m[2]]){val=m[1];out[m[2]]=m[3]}}
+    }
+    out[ai]=val;
+  }
+  return out;
+}
+
+/* GS1 Digital Link QR: https://example.com/01/05412345000013/10/LOT?17=261231 */
+function parseDigitalLink(raw){
+  let u;try{u=new URL(raw)}catch(e){return null}
+  const seg=u.pathname.split('/').filter(Boolean).map(decodeURIComponent),out={};
+  const k=seg.findIndex(x=>x==='01'||x==='gtin');
+  if(k<0||!/^\d{8,14}$/.test(seg[k+1]||''))return null;
+  for(let i=k;i+1<seg.length;i+=2)out[seg[i]==='gtin'?'01':seg[i]]=seg[i+1];
+  const alias={exp:'17',expdt:'17',bestbefore:'15',bbd:'15'};
+  for(const [key,v] of u.searchParams){const a=alias[key.toLowerCase()]||key;if(/^\d{2,4}$/.test(a))out[a]=v}
+  return out;
+}
+
+function parseScan(raw,fmt){
+  raw=String(raw||'').trim();
+  let ai=null;
+  if(/^https?:\/\//i.test(raw))ai=parseDigitalLink(raw);
+  else{
+    let s=raw.replace(/^\][A-Za-z]\d/,'').replace(/^\x1d+/,'');
+    if(/^\(\d{2,4}\)/.test(s))s=s.replace(/\((\d{2,4})\)/g,GS+'$1').replace(/^\x1d/,'');   /* "(01)...(17)..." printed form */
+    if(/^0[0-4]\d/.test(s)&&(s.length>14||s.includes(GS)))ai=parseElements(s);
+  }
+  if(ai&&(ai['01']||ai['02'])){
+    const exp=gsDate(ai['17']||'')||gsDate(ai['15']||'')||gsDate((ai['7003']||'').slice(0,6));
+    return {code:normCode(ai['01']||ai['02']),exp,lot:ai['10']||''};
+  }
+  return {code:normCode(raw,fmt),exp:null,lot:''};
+}
+
+/* old saved data used slightly different code formats: bring it in line */
+items.forEach(i=>{if(i.code)i.code=normCode(i.code)});
+names=Object.fromEntries(Object.entries(names).map(([k,v])=>[normCode(k),v]));
+
+/* ---------- sound ---------- */
+let actx=null;
+function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
+['pointerdown','touchend','click','keydown'].forEach(t=>document.addEventListener(t,unlockAudio,{capture:true,passive:true}));
+function beep(){
+  try{navigator.vibrate?.(60)}catch(e){}
+  if(!actx)return;
+  try{if(actx.state==='suspended')actx.resume();const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
+    o.frequency.value=1200;g.gain.value=.2;o.connect(g).connect(actx.destination);o.start(t);o.stop(t+.09)}catch(e){}
+}
+
+/* ---------- after a scan ---------- */
+let holding=false;
+function onScan(raw,fmt){
+  if(!raw)return;
+  const {code,exp,lot}=parseScan(raw,fmt);
+  hold();
+  $('fCode').value=code; $('fExp').value=exp||'';
+  $('fName').value=names[code]||'';
+  beep();
+  msg(exp?`Scanned ${code}${lot?' (lot '+lot+')':''}. Expiry date read from the barcode, please check it.`:`Scanned ${code}. Now set the expiry date printed on the pack.`);
+  if(!names[code]&&/^\d{8,14}$/.test(code))lookupName(code);
+  (names[code]?$('fExp'):$('fName')).focus();
+}
+async function lookupName(code){
+  try{
+    const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity`);
+    const j=await r.json();
+    if(j.status===1&&j.product?.product_name&&!$('fName').value&&$('fCode').value===code){
+      const p=j.product;$('fName').value=[p.brands?.split(',')[0],p.product_name,p.quantity].filter(Boolean).join(' ');
+      msg(`Found the product name online. Check it, then set the expiry date.`);
+    }
+  }catch(e){}
+}
+const msg=t=>{$('msg').textContent=t};
+
+/* ---------- barcode reader (zxing-wasm through the barcode-detector package) ---------- */
+const FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','data_matrix','qr_code','databar','databar_expanded','databar_limited'];
+let detector=null;
+const libOk=()=>!!window.BarcodeDetectionAPI?.BarcodeDetector;
+function getDetector(){return detector||(detector=new BarcodeDetectionAPI.BarcodeDetector({formats:FORMATS}))}
+/* start downloading the decoder in the background, so the first scan is instant */
+window.addEventListener('load',()=>{try{BarcodeDetectionAPI.prepareZXingModule({fireImmediately:true}).catch(()=>{})}catch(e){}});
+async function detectIn(img){
+  const r=await getDetector().detect(img);
+  return r.length?r[0]:null;
+}
+
+/* ---------- camera ---------- */
+let stream=null,camOn=false,busy=false,loopOn=false,decodeFail=0;
+const video=document.createElement('video');
+video.setAttribute('playsinline','');video.muted=true;video.autoplay=true;
+$('reader').innerHTML='<div class="frame"></div><div class="paused" hidden>Paused</div>';
+$('reader').prepend(video);
+const grab=document.createElement('canvas'),gctx=grab.getContext('2d',{willReadFrequently:true});
+
+function camMsg(text,detail,isErr){
+  const el=$('camMsg');
+  if(!text){el.hidden=true;return}
+  el.hidden=false;el.className=isErr?'err':'';
+  el.innerHTML=esc(text)+(detail?`<small>${esc(detail)}</small>`:'');
+}
+function explain(err){
+  const s=String(err&&((err.name||'')+' '+(err.message||err)));
+  if(/NotAllowed|Permission|denied|Security/i.test(s))return 'Camera access is blocked. Tap the lock or camera icon next to the web address, allow the camera, then press Start camera again. On iPhone also check Settings > Safari > Camera.';
+  if(/NotFound|DevicesNotFound/i.test(s))return 'No camera was found on this device.';
+  if(/NotReadable|TrackStart|Could not start|in use/i.test(s))return 'The camera is busy. Close other apps or tabs that use the camera (video calls, other scanners), then try again.';
+  if(/Overconstrained/i.test(s))return 'This camera does not support the requested settings.';
+  return 'The camera could not be started.';
+}
+/* the things that silently stop a camera before the browser even asks for it */
+function camBlocker(){
+  if(!libOk())return 'The barcode reader did not load. Check the internet connection and reload the page. You can still type codes or use a USB scanner.';
+  if(!window.isSecureContext)return `The camera only works on a secure page. Open this page with an https:// address (or on localhost). Right now it is opened as ${location.protocol}//${location.host||'(local file)'}.`;
+  if(!navigator.mediaDevices?.getUserMedia)return 'This browser does not let web pages use the camera. If you opened the link inside an app (Instagram, Facebook, WhatsApp...), open it in Chrome or Safari instead.';
+  try{if(window.self!==window.top&&document.featurePolicy&&!document.featurePolicy.allowsFeature('camera'))
+    return 'This page is shown inside another page (a preview or frame) that blocks the camera. Open the page directly in its own browser tab.'}catch(e){}
+  return '';
+}
+const AIM='Point the camera at the barcode, inside the white frame. Hold it straight, about 10 to 20 cm away.';
+
+async function startCam(deviceId){
+  const block=camBlocker();
+  if(block){camMsg(block,'',true);return}
+  unlockAudio();
+  camMsg('Starting camera...');
+  const hd={width:{ideal:1920},height:{ideal:1080}};
+  const saved=deviceId||load(CAMKEY,null);
+  /* best settings first, simpler ones if the camera refuses */
+  const tries=[];
+  if(saved)tries.push({deviceId:{exact:saved},...hd});
+  tries.push({facingMode:{ideal:'environment'},...hd},{facingMode:{ideal:'environment'}},true);
+  let lastErr=null;
+  for(const c of tries){
+    try{stream=await navigator.mediaDevices.getUserMedia({video:c,audio:false});lastErr=null;break}
+    catch(e){
+      lastErr=e;
+      if(/NotAllowed|Permission|denied|Security/i.test(String(e&&e.name)+String(e)))break;   /* no point retrying */
+      if(c.deviceId){try{localStorage.removeItem(CAMKEY)}catch(x){}}
+    }
+  }
+  if(!stream){camMsg(explain(lastErr),'Details: '+String(lastErr&&((lastErr.name?lastErr.name+': ':'')+(lastErr.message||lastErr))),true);return}
+  video.srcObject=stream;
+  $('reader').classList.add('on');
+  try{await video.play()}catch(e){}
+  const track=stream.getVideoTracks()[0];
+  track.addEventListener('ended',()=>{if(camOn){stopCam();camMsg('The camera was switched off by the device or another app. Press Start camera to try again.','',true)}});
+  /* continuous autofocus and the torch, where the phone supports them */
+  try{const caps=track.getCapabilities?.()||{};
+    if(caps.focusMode?.includes('continuous'))track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+    $('torchBtn').hidden=!caps.torch;}catch(e){}
+  camOn=true;$('camBtn').textContent='Stop camera';
+  camMsg(holding?'':AIM);
+  if(holding)hold();
+  fillCameraList(track.getSettings?.().deviceId||'');
+  loopOn=true;scanLoop();
+}
+function stopCam(){
+  loopOn=false;camOn=false;
+  try{stream?.getTracks().forEach(t=>t.stop())}catch(e){}
+  stream=null;video.srcObject=null;
+  $('reader').classList.remove('on');
+  $('camBtn').textContent='Start camera';$('nextBtn').hidden=true;$('torchBtn').hidden=true;$('torchBtn').textContent='Light on';
+  camMsg('');
+}
+async function fillCameraList(cur){
+  try{
+    const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const sel=$('camSel');
+    if(list.length<2){sel.hidden=true;return}
+    sel.innerHTML=list.map((c,n)=>`<option value="${esc(c.deviceId)}"${c.deviceId===cur?' selected':''}>${esc(c.label||'Camera '+(n+1))}</option>`).join('');
+    sel.hidden=false;
+  }catch(e){}
+}
+$('camSel').onchange=async e=>{
+  if(busy)return;busy=true;
+  try{localStorage.setItem(CAMKEY,JSON.stringify(e.target.value))}catch(x){}
+  stopCam();try{await startCam(e.target.value)}finally{busy=false}
+};
+$('camBtn').onclick=async()=>{
+  if(busy)return;busy=true;
+  try{camOn?stopCam():await startCam()}finally{busy=false}
+};
+$('torchBtn').onclick=async()=>{
+  const t=stream?.getVideoTracks()[0];if(!t)return;
+  const on=$('torchBtn').textContent==='Light on';
+  try{await t.applyConstraints({advanced:[{torch:on}]});$('torchBtn').textContent=on?'Light off':'Light on'}catch(e){}
+};
+
+/* reads the part of the picture inside the white frame, at the camera's full resolution */
+async function scanLoop(){
+  while(loopOn){
+    if(!holding&&video.readyState>=2&&video.videoWidth){
+      try{
+        const vw=video.videoWidth,vh=video.videoHeight,box=$('reader');
+        const s=Math.max(box.clientWidth/vw,box.clientHeight/vh);          /* object-fit: cover */
+        const w=Math.min(vw,box.clientWidth*.86/s),h=Math.min(vh,box.clientHeight*.6/s);
+        const k=Math.min(1,1280/w);
+        grab.width=Math.round(w*k);grab.height=Math.round(h*k);
+        gctx.drawImage(video,(vw-w)/2,(vh-h)/2,w,h,0,0,grab.width,grab.height);
+        const r=await detectIn(gctx.getImageData(0,0,grab.width,grab.height));
+        decodeFail=0;
+        if(r&&loopOn&&!holding)onScan(r.rawValue,r.format.toUpperCase());
+      }catch(e){
+        if(++decodeFail===3)camMsg('The barcode reader could not start. Check the internet connection and reload the page.','Details: '+String(e&&(e.message||e)),true);
+      }
+    }
+    await new Promise(r=>setTimeout(r,90));
+  }
+}
+
+/* pause scanning after a read, so the same pack (or the one next to it) cannot overwrite what you are typing */
+function hold(){
+  holding=true;
+  if(camOn){try{video.pause()}catch(e){}$('reader').querySelector('.paused').hidden=false;
+    $('nextBtn').hidden=false;camMsg('Got it. Finish the details and press "Add to list", or press "Scan next product".')}
+}
+function release(){
+  holding=false;$('nextBtn').hidden=true;
+  $('reader').querySelector('.paused').hidden=true;
+  if(camOn){video.play().catch(()=>{});camMsg(AIM)}
+}
+$('nextBtn').onclick=()=>{$('form').reset();$('fQty').value=1;msg('');release()};
+
+/* ---------- scan from photo ---------- */
+/* phone photos can be 12 to 48 megapixels: shrink to 2000 px first (faster, still sharp enough). Rotated barcodes are found too */
+$('photo').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(!libOk()){msg('The barcode reader did not load. Check the internet connection, or type the code.');return}
+  msg('Reading the photo...');
+  try{
+    const img=await createImageBitmap(f);
+    const k=Math.min(1,2000/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+    const r=await detectIn(x.getImageData(0,0,c.width,c.height));
+    if(r){onScan(r.rawValue,r.format.toUpperCase());return}
+    msg('No barcode found in that photo. Take it closer, straight on, in good light, with the whole barcode in the picture.');
+  }catch(err){msg('Could not read that photo. Try another one, or type the code.')}
+};
+
+/* ---------- USB / Bluetooth scanners ---------- */
+/* The code box: scan or type, then Enter */
+$('code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();onScan(e.target.value.trim());e.target.value=''}};
+/* Anywhere else on the page: scanners type much faster than people (under 35 ms per key). Catch those bursts,
+   so a scan never ends up in the name or date box, and its Enter never submits the form by accident. */
+const kb={buf:'',t:0,fast:0,snap:null,timer:0,lastScan:0};
+function kbReset(){kb.buf='';kb.fast=0;kb.snap=null;clearTimeout(kb.timer)}
+function kbFinish(){
+  const {buf,snap,fast}=kb;kbReset();
+  if(buf.length>=6&&fast>=buf.length-2){if(snap)snap.el.value=snap.v;kb.lastScan=performance.now();onScan(buf);return true}
+  if(fast>=3&&snap){try{snap.el.value=snap.v+buf}catch(e){}}   /* was not a scan after all: give the typing back */
+  return false;
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.id==='code'||e.isComposing)return;
+  const now=performance.now(),gap=now-kb.t;
+  if(e.key==='Enter'){
+    if(kb.buf&&gap<100&&kb.buf.length>=6&&kb.fast>=kb.buf.length-2){e.preventDefault();e.stopPropagation();kbFinish()}
+    else if(now-kb.lastScan<300){e.preventDefault();e.stopPropagation()}   /* the Enter of a scan that already finished */
+    else kbReset();
+    return;
+  }
+  let ch=e.key;
+  if(ch==='Shift')return;
+  if(ch==='GroupSeparator'||(e.ctrlKey&&(ch===']'||e.code==='BracketRight')))ch=GS;
+  else if(ch.length!==1||e.ctrlKey||e.metaKey||e.altKey){kbReset();return}
+  if(!kb.buf||gap>35){
+    kbReset();
+    const el=document.activeElement;
+    kb.snap=el&&el.tagName==='INPUT'&&el.type!=='file'?{el,v:el.value}:null;
+  }else kb.fast++;
+  kb.buf+=ch;kb.t=now;
+  if(kb.fast>=2||ch===GS)e.preventDefault();   /* clearly a scanner: stop the characters landing in a box */
+  clearTimeout(kb.timer);kb.timer=setTimeout(kbFinish,120);   /* scanners set up without an Enter at the end */
+},true);
+/* tapping or clicking anywhere also finishes pending keystrokes */
+document.addEventListener('pointerdown',()=>{if(kb.buf)kbFinish()},true);
+
+/* ---------- add ---------- */
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  if(kb.buf)kbFinish();   /* never lose the last letters typed */
+  const code=normCode($('fCode').value),name=$('fName').value.trim(),exp=$('fExp').value,qty=Math.max(1,+$('fQty').value||1);
+  if(!name||!exp){msg('Fill in the product name and expiry date.');return}
+  if(code)names[code]=name;
+  /* same product + same date: add to the quantity. Without a barcode, match by name */
+  const same=items.find(i=>i.exp===exp&&(code?i.code===code:!i.code&&i.name.toLowerCase()===name.toLowerCase()));
+  if(same){same.qty+=qty;same.name=name}else items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),code,name,exp,qty,notified:false});
+  save();render();check();
+  msg(`Added ${name}, expires ${nice(exp)}.`);
+  $('form').reset();$('fQty').value=1;
+  release();
+  if(camOn)$('reader').scrollIntoView({behavior:'smooth',block:'center'});else if(matchMedia('(hover:hover)').matches)$('code').focus();
+};
+$('clearF').onclick=()=>{$('form').reset();$('fQty').value=1;msg('');release()};
+
+/* ---------- list ---------- */
+const status=d=>d<0?['p-exp',d===-1?'Expired yesterday':`Expired ${-d} days ago`]:d===0?['p-exp','Expires today']:d<=WARN_DAYS?['p-soon',d===1?'1 day left':`${d} days left`]:['p-ok',`${d} days left`];
+function render(){
+  const q=$('search').value.toLowerCase(),show=$('show').value;
+  items.sort((a,b)=>a.exp.localeCompare(b.exp));
+  const all=items.map(i=>({...i,d:daysLeft(i.exp)}));
+  const nExp=all.filter(i=>i.d<0).length,nSoon=all.filter(i=>i.d>=0&&i.d<=WARN_DAYS).length;
+  $('stats').innerHTML=`<div class="stat r"><b>${nExp}</b>Expired</div><div class="stat a"><b>${nSoon}</b>Expiring within 7 days</div><div class="stat g"><b>${all.length-nExp-nSoon}</b>OK</div>`;
+  const rows=all.filter(i=>(!q||i.name.toLowerCase().includes(q)||(i.code||'').includes(q))&&(show==='all'||(show==='exp'?i.d<0:i.d>=0&&i.d<=WARN_DAYS)));
+  $('tbody').innerHTML=rows.map(i=>{const [c,t]=status(i.d);return `<tr>
+    <td><b>${esc(i.name)}</b><div class="code">${i.code?esc(i.code):'Added by hand'}</div></td>
+    <td>${esc(nice(i.exp))}</td><td class="num">× ${i.qty}</td>
+    <td><span class="pill ${c}">${t}</span></td>
+    <td><div class="act"><button data-a="sold" data-id="${i.id}" title="Remove one">−1</button><button data-a="del" data-id="${i.id}">Remove</button></div></td></tr>`}).join('');
+  $('empty').hidden=items.length>0;
+  /* suggest names already used, so hand-added products are quick to re-enter */
+  $('nameList').innerHTML=[...new Set([...items.map(i=>i.name),...Object.values(names)])].sort().map(n=>`<option value="${esc(n)}">`).join('');
+  banner(all);
+}
+$('tbody').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const it=items.find(i=>i.id===b.dataset.id);if(!it)return;
+  if(b.dataset.a==='sold'&&it.qty>1)it.qty--;else items=items.filter(i=>i!==it);
+  save();render();
+};
+$('search').oninput=render;$('show').onchange=render;
+
+/* ---------- warning banner + notifications ---------- */
+function banner(all){
+  const due=all.filter(i=>i.d<=WARN_DAYS);
+  $('alert').classList.toggle('on',due.length>0);
+  $('alertBody').innerHTML=due.length?`<b>${due.length} product${due.length>1?'s':''} need attention</b><ul>${due.slice(0,6).map(i=>`<li>${esc(i.name)} (× ${i.qty}): ${status(i.d)[1].toLowerCase()}</li>`).join('')}</ul>${due.length>6?`<div>…and ${due.length-6} more below.</div>`:''}`:'';
+}
+/* Android Chrome refuses "new Notification()": it only shows notifications through a service worker (sw.js next to this page) */
+let swReg=null;
+if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;check()}).catch(()=>{});
+async function notify(title,opts){
+  try{if(swReg){await navigator.serviceWorker.ready;await swReg.showNotification(title,opts);return true}}catch(e){}
+  try{new Notification(title,opts);return true}catch(e){return false}
+}
+let notifWarned=false;
+async function check(){
+  render();
+  const due=items.filter(i=>!i.notified&&daysLeft(i.exp)<=WARN_DAYS);
+  if(!due.length||!('Notification' in window)||Notification.permission!=='granted')return;
+  let changed=false,failed=false;
+  for(const i of due){
+    if(await notify('Expiring soon: '+i.name,{body:`${status(daysLeft(i.exp))[1]} (${nice(i.exp)}), quantity ${i.qty}`,tag:i.id})){i.notified=true;changed=true}
+    else failed=true;
+  }
+  if(changed)save();
+  if(failed&&!notifWarned){notifWarned=true;msg('This phone can only show notifications if the file sw.js is uploaded next to this page. Until then, use the calendar reminders button.')}
+}
+function notifLabel(){
+  if(!('Notification' in window)){$('notifBtn').textContent='No notifications here: use calendar reminders';$('notifBtn').onclick=()=>{$('icsBtn').scrollIntoView({behavior:'smooth',block:'center'});$('icsBtn').focus()};return}
+  $('notifBtn').textContent=Notification.permission==='granted'?'Notifications on':Notification.permission==='denied'?'Notifications blocked in browser settings':'Turn on notifications';
+}
+$('notifBtn').onclick=async()=>{if('Notification' in window){try{await Notification.requestPermission()}catch(e){}notifLabel();check()}};
+
+/* ---------- downloads ---------- */
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},10000)}
+$('icsBtn').onclick=()=>{
+  if(!items.length){msg('Nothing to export yet.');return}
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ev=items.map(i=>{const d=i.exp.replace(/-/g,''),n=parseD(i.exp);n.setDate(n.getDate()+1);
+    const t=(i.name+' expires (x'+i.qty+')').replace(/[,;\\]/g,m=>'\\'+m);
+    return ['BEGIN:VEVENT',`UID:${i.id}@expiry-tracker`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${d}`,`DTEND;VALUE=DATE:${ymd(n).replace(/-/g,'')}`,`SUMMARY:${t}`,`DESCRIPTION:${i.code?'Barcode '+i.code:'Added by hand'}`,
+      'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${t} in 7 days`,'TRIGGER:-P7D','END:VALARM','END:VEVENT'].join('\r\n')}).join('\r\n');
+  download('expiry-reminders.ics',`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Shelf Expiry Tracker//EN\r\n${ev}\r\nEND:VCALENDAR\r\n`,'text/calendar');
+};
+$('expBtn').onclick=()=>download(`expiry-backup-${ymd(new Date())}.json`,JSON.stringify({items,names},null,1),'application/json');
+$('impFile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());if(!Array.isArray(j.items))throw 0;items=j.items;names=j.names||{};
+    items.forEach(i=>{if(i.code)i.code=normCode(i.code)});names=Object.fromEntries(Object.entries(names).map(([k,v])=>[normCode(k),v]));
+    save();render();msg('Backup restored.')}
+  catch(err){msg('That file is not a valid backup.')}
+  e.target.value='';
+};
+
+/* show camera problems up front, before anyone presses the button */
+{const b=camBlocker();if(b)camMsg(b,'',true)}
+
+notifLabel();check();
+setInterval(check,30*60*1000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;check();if(camOn&&!holding)video.play().catch(()=>{})});
+}
+</script>
+</body>
+</html>
